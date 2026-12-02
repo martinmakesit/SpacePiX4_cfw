@@ -110,8 +110,6 @@ Without it, set `NTC_SUPPLY_CHANNEL -1` and put a meter reading of the XIAO's
   Tie unused inputs to GND.
 - Set `NTC_BETA` to your thermistor's Beta (3950 is typical). `ADS1115_COUNT`,
   `PROBE_COUNT` and `NTC_SUPPLY_CHANNEL` are next to it.
-- Optional: `RAIL_CHANNEL` reads an external supply rail through a divider
-  (100k over 10k, `RAIL_DIVIDER 11`) on any free input. Off by default.
 - Each input is averaged over `PROBE_OVERSAMPLE` conversions once a second.
 - An open or shorted probe reads as missing (`--`), not as a temperature.
 - `probes` on the console, or the web page, shows the readings and the

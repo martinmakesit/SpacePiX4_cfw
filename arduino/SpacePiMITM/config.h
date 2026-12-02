@@ -99,11 +99,6 @@ static const uint8_t kAds1115Addr[ADS1115_COUNT] = {0x48, 0x49};
 // each cycle instead of assuming NTC_SUPPLY_V. Must not be a probe input.
 // -1 = off.
 #define NTC_SUPPLY_CHANNEL 7
-// Optional: input (0..7) reading an external supply rail through a divider
-// (RAIL+ -- 100k --+-- 10k -- GND), -1 = none.
-// RAIL_DIVIDER = (R_top + R_bottom) / R_bottom.
-#define RAIL_CHANNEL -1
-#define RAIL_DIVIDER 11.0f
 
 // ---------------------------------------------------------------------------
 // WiFi + web status page. Put credentials in secrets.h (copy secrets.example.h).

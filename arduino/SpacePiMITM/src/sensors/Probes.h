@@ -1,5 +1,5 @@
-// Extra temperature probes (NTC thermistors) and the supply-rail voltage,
-// read through up to two ADS1115s. Runs from loop(), non-blocking: one
+// Extra temperature probes (NTC thermistors) read through up to two ADS1115s,
+// computed against the measured 3V3 that feeds their dividers. Runs from loop(), non-blocking: one
 // conversion at a time.
 #pragma once
 
@@ -22,7 +22,7 @@ void loop();
 bool ok();           // every ADS1115 in use responding
 int count();         // configured probes
 Reading get(int i);
-float supplyVolts(); // measured or assumed divider supply
-float railVolts();   // supply rail through its divider, NAN if not wired/read
+float supplyVolts();    // divider supply used in the maths
+bool supplyMeasured();  // true once the 3V3 sense input has given a valid reading
 
 }  // namespace probes

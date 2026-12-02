@@ -13,20 +13,18 @@ static_assert(ADS1115_COUNT >= 1 && ADS1115_COUNT <= 2, "ADS1115_COUNT must be 1
 static_assert(PROBE_COUNT >= 1 && PROBE_COUNT <= ADS1115_COUNT * 4, "PROBE_COUNT must fit the inputs");
 static_assert(NTC_SUPPLY_CHANNEL == -1 || (NTC_SUPPLY_CHANNEL >= PROBE_COUNT && NTC_SUPPLY_CHANNEL < ADS1115_COUNT * 4),
               "NTC_SUPPLY_CHANNEL must be an input after the probes");
-static_assert(RAIL_CHANNEL == -1 || (RAIL_CHANNEL >= PROBE_COUNT && RAIL_CHANNEL < ADS1115_COUNT * 4),
-              "RAIL_CHANNEL must be an input after the probes");
-static_assert(RAIL_CHANNEL == -1 || RAIL_CHANNEL != NTC_SUPPLY_CHANNEL, "RAIL_CHANNEL and NTC_SUPPLY_CHANNEL clash");
 static_assert(PROBE_OVERSAMPLE >= 1 && PROBE_OVERSAMPLE <= 32, "PROBE_OVERSAMPLE must be 1..32");
 
 static const spx::NtcParams kNtc = {NTC_R_FIXED, NTC_R0, NTC_T0_C, NTC_BETA};
 
 static Reading readings[kMaxProbes];
 static float vSupply = NTC_SUPPLY_V;
-static float vRail = NAN;
+static bool vSupplyMeasured = false;
 static bool adsOk = false;
 
-// Inputs read each period, supply first so the probes use a fresh value.
-static int scan[kMaxInputs + 2];
+// Inputs read each period. The 3V3 sense input goes first, so every probe in
+// the cycle is computed against the 3V3 measured moments before it.
+static int scan[kMaxInputs + 1];
 static int scanLen = 0;
 static int boardsUsed = 1;
 
@@ -65,9 +63,11 @@ static bool readConversion(int input, int16_t& raw) {
 
 static void finishInput(int input, float v, uint32_t now) {
   if (input == NTC_SUPPLY_CHANNEL) {
-    if (v > 2.5f && v < 4.0f) vSupply = v;
-  } else if (input == RAIL_CHANNEL) {
-    vRail = isnan(v) ? NAN : v * RAIL_DIVIDER;
+    // Sanity window: a missing 1k or a dead ADS1115 must not wreck every probe.
+    if (v > 2.5f && v < 4.0f) {
+      vSupply = v;
+      vSupplyMeasured = true;
+    }
   } else if (input < PROBE_COUNT) {
     Reading& r = readings[input];
     r.volts = v;
@@ -81,7 +81,6 @@ bool begin() {
   scanLen = 0;
   if (NTC_SUPPLY_CHANNEL >= 0) scan[scanLen++] = NTC_SUPPLY_CHANNEL;
   for (int i = 0; i < PROBE_COUNT; ++i) scan[scanLen++] = i;
-  if (RAIL_CHANNEL >= 0) scan[scanLen++] = RAIL_CHANNEL;
   int highest = 0;
   for (int i = 0; i < scanLen; ++i) highest = max(highest, scan[i]);
   boardsUsed = highest / 4 + 1;
@@ -146,7 +145,7 @@ Reading get(int i) {
   return readings[i];
 }
 float supplyVolts() { return vSupply; }
-float railVolts() { return vRail; }
+bool supplyMeasured() { return vSupplyMeasured; }
 
 #else
 
@@ -156,7 +155,7 @@ bool ok() { return false; }
 int count() { return 0; }
 Reading get(int) { return Reading{false, NAN, NAN, 0}; }
 float supplyVolts() { return NAN; }
-float railVolts() { return NAN; }
+bool supplyMeasured() { return false; }
 
 #endif
 
