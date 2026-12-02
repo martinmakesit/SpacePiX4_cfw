@@ -234,12 +234,17 @@ static void testCensusCountsCommands() {
 }
 
 static void testThermistor() {
-  NtcParams p;  // 100k fixed, 100k @ 25 C, B3950
-  // Equal resistances -> half supply -> exactly t0.
-  CHECK(std::fabs(ntcCelsius(1.65f, 3.3f, p) - 25.0f) < 0.01f);
+  NtcParams p;  // 10k fixed, 100k @ 25 C, B3950
+  CHECK(p.rFixed == 10000.0f);
+  {
+    // Equal resistances -> half supply -> exactly t0.
+    NtcParams q;
+    q.rFixed = 100000.0f;
+    CHECK(std::fabs(ntcCelsius(1.65f, 3.3f, q) - 25.0f) < 0.01f);
+  }
   // Beta model puts a 100k B3950 at ~6.98k at 100 C.
   float r100 = 100000.0f * std::exp(3950.0f * (1 / 373.15f - 1 / 298.15f));
-  float v100 = 3.3f * r100 / (r100 + 100000.0f);
+  float v100 = 3.3f * r100 / (r100 + 10000.0f);
   CHECK(std::fabs(ntcCelsius(v100, 3.3f, p) - 100.0f) < 0.05f);
   CHECK(r100 > 6900 && r100 < 7050);
   // Open and shorted probes read as missing.
@@ -247,6 +252,13 @@ static void testThermistor() {
   CHECK(std::isnan(ntcCelsius(0.0f, 3.3f, p)));
   CHECK(std::isnan(ntcCelsius(1.0f, 0.0f, p)));
   CHECK(std::fabs(ads1115Volts(16384) - 2.048f) < 1e-6f);
+  // 50..110 C with the 10k resistor stays inside the +-4.096 V range and well off the rails.
+  for (float t : {50.0f, 110.0f}) {
+    float r = 100000.0f * std::exp(3950.0f * (1 / (t + 273.15f) - 1 / 298.15f));
+    float v = 3.3f * r / (r + 10000.0f);
+    CHECK(v > 1.0f && v < 2.7f);
+    CHECK(std::fabs(ntcCelsius(v, 3.3f, p) - t) < 0.05f);
+  }
 }
 
 int main() {
