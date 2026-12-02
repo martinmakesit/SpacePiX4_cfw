@@ -1,0 +1,228 @@
+# SpacePi X4 ESP32 man-in-the-middle
+
+An ESP32 (Seeed XIAO ESP32-C3) spliced into the serial link between the SpacePi X4's touch screen
+(TJC HMI) and its main control board. It forwards every byte, records the
+traffic, and gives feature modules a place to read, rewrite, drop or inject
+frames.
+
+The long-term goal is extra features the stock firmware doesn't have: WiFi
+control, adjustable heating profiles, extra temperature probes, RFID spool
+detection and talking to a Snapmaker U1. The first job is mapping the protocol,
+so stage 1 is a **transparent passthrough with a sniffer**.
+
+```
+          stock                                   with the MITM
+ ┌─────────┐   UART   ┌──────────┐     ┌─────────┐      ┌───────┐      ┌──────────┐
+ │ Display │◄────────►│ Main MCU │     │ Display │◄────►│ ESP32 │◄────►│ Main MCU │
+ │  (TJC)  │          │ (heaters,│     │  (TJC)  │ UART1│       │UART2 │          │
+ └─────────┘          │  fans)   │     └─────────┘      │  WiFi │      └──────────┘
+                      └──────────┘                      │ probes│
+                                                        │ RFID  │
+                                                        └───────┘
+```
+
+The heater control loop and all the thermal protections (`[E01]`–`[E04]`, the
+140 °C PTC cutoff, the lid interlock) stay in the main MCU. The ESP32 can only
+do what the display could already ask for. It cannot drive the heaters
+directly or turn off a protection.
+
+## What's known about the link
+
+From the repo's reverse-engineering notes (`docs/MEMORY_BANK.md`):
+
+| | |
+|---|---|
+| Frame | `5A A5 <len> <cmd> <payload…> <crc_lo> <crc_hi>` |
+| `len` | bytes after the len byte: cmd + payload + 2 CRC bytes |
+| CRC | CRC-16/Modbus over the whole frame from `5A` to the last payload byte, little-endian. Checked against both sample frames in the docs. |
+| Known commands | `0x06` with a u16 payload (`00 01`, `00 02`) from the display; `0x03` returns the MCU version |
+| Baud | **not mapped yet**. The firmware autodetects it. |
+| Logic level | **not measured yet**. See wiring. |
+
+The MCU also prints debug text (`L_Tar:%dC, R_Tar:%dC, L_PTC:…`). It isn't
+known yet whether that goes out on this link or a separate debug UART. The
+sniffer shows non-frame bytes as text, so you'll see it if it's on this link.
+
+## Hardware
+
+Primary target: **Seeed XIAO ESP32-C3** + **ADS1115** + **100k NTC
+thermistors**. A classic ESP32 DevKit also works; `config.h` picks the pin set
+from the board you compile for.
+
+The C3 suits this well: it has two hardware UARTs for the two sides of the
+link, and its USB console is a separate USB-Serial-JTAG port, so nothing
+else competes for them. It's single core, so the bridge task runs at a
+priority above the console/web loop and below the WiFi stack.
+
+### XIAO ESP32-C3 pins
+
+| XIAO pin | GPIO | Goes to |
+|---|---|---|
+| D7 | 20 | display TX (ESP RX, UART0) |
+| D3 | 5 | display RX (ESP TX, UART0) |
+| D1 | 3 | MCU TX (ESP RX, UART1) |
+| D2 | 4 | MCU RX (ESP TX, UART1) |
+| D4 | 6 | ADS1115 SDA |
+| D5 | 7 | ADS1115 SCL |
+| 3V3 / GND | | ADS1115 VDD / GND, NTC dividers, unit ground |
+
+Left free on purpose: D0/GPIO2, D8/GPIO8 and D9/GPIO9 are strapping pins, and
+D6/GPIO21 is UART0's default TX, which prints the ROM boot log at power-on
+(that would land on the display). D10/GPIO10 is free for an LED or an
+ADS1115 ALERT line.
+
+Arduino IDE settings for the XIAO: board **XIAO_ESP32C3**, **USB CDC On Boot:
+Enabled** (the sketch refuses to build without it), **Core Debug Level:
+None** (keeps core log output off the display UART).
+
+### Temperature probes (ADS1115 + 100k NTC)
+
+Each probe is a divider from the same 3.3 V that powers the ADS1115:
+
+```
+3V3 ── 100k 1% ──┬── NTC ── GND
+                 └── ADS1115 A0..A3
+```
+
+- ADS1115 ADDR pin to GND (address 0x48). Most breakouts already have I2C
+  pull-ups; the XIAO doesn't need extra ones.
+- Set `NTC_BETA` to your thermistor's Beta (3950 is typical for printer
+  100k NTCs). `NTC_R_FIXED`, `NTC_R0` and `PROBE_COUNT` are next to it.
+- The maths assumes a 3.3 V supply. For better accuracy, wire one channel
+  straight to the divider's 3V3 and set `NTC_SUPPLY_CHANNEL` to it; that
+  channel then measures the supply each cycle instead of being a probe.
+- An open or shorted probe reads as missing (`--`), not as a temperature.
+- `probes` on the console, or the web page, shows the readings. They're
+  read once a second and don't touch the link yet; see the roadmap.
+
+### Blackpill (STM32) as a stand-in
+
+An STM32F4 Blackpill has three hardware UARTs and plenty of speed, so it can
+do the passthrough and sniffing fine. Everything under `src/proto` and
+`src/bridge` is plain C++ with no ESP32 dependency and would build on it
+with STM32duino. You'd need a small replacement for `App.cpp` (UART setup and
+console), and you'd lose WiFi, so the web page, the Snapmaker U1 link and
+remote control would wait for the ESP32. It's a good bench tool for mapping
+the protocol if the XIAO isn't to hand.
+
+### Wiring into the unit
+
+1. **Measure the link voltage** with a meter on the TX lines while the unit
+   runs. ESP32 pins are 3.3 V only. If the harness idles at 5 V, put a level
+   shifter on both RX lines (a resistor divider is enough for RX; the
+   ESP32's 3.3 V TX is usually read fine by 5 V TTL inputs, but check).
+2. **Cut the link, don't tap it.** The display TX→MCU RX and MCU TX→display RX
+   wires must each be broken and routed through the ESP32. A small adapter
+   board between the stock connectors keeps it reversible.
+3. **Add a bypass.** Two jumpers (or a DPDT switch) that reconnect the stock
+   wires directly. The `.lcd` update you flash from the SD card carries an MCU
+   partition, so the display almost certainly reflashes the MCU over this same
+   link, possibly at a different baud. **Use the bypass whenever you flash
+   firmware.** It also keeps the dryer usable if the ESP32 dies.
+4. Power the ESP32 from its own USB supply at first. Only take power from the
+   unit's board once you've checked the rail can spare ~250 mA for WiFi.
+
+## Building and flashing
+
+Needs the Arduino-ESP32 core **3.x** (Boards Manager: "esp32" by Espressif).
+No extra libraries.
+
+Arduino IDE: open `arduino/SpacePiMITM/SpacePiMITM.ino`, pick the board and
+settings above, upload. Optional WiFi: copy `secrets.example.h` to
+`secrets.h` and fill it in. Without it the ESP32 starts an access point
+`SpacePi-MITM` (password in `config.h`, change it).
+
+Host tests for the protocol and thermistor code (no ESP32 needed):
+
+```
+make -C arduino/tests
+```
+
+## Mapping the protocol (stage 1)
+
+1. Wire it up, open the serial monitor (on the C3 the baud setting doesn't matter), power on the dryer.
+2. On first boot it runs autobaud: it listens at each common baud for 1.5 s
+   (the link is **not** forwarded during this, so the display may complain
+   briefly), keeps the speed with the most valid frames, and saves it.
+   `status` shows the result; `baud <n>` forces a value.
+3. Use the dryer normally. Every frame is printed, for example
+   `[   12.345] D>M FRM cmd=06 n=8 | 5A A5 05 06 00 01 61 F5`.
+4. `census` lists every command seen with its count and last payload. Press
+   one button at a time and watch which count moves. The web page at
+   `http://spacepi-mitm.local/` shows the same thing live.
+5. Save a long capture and run
+   `python3 arduino/tools/summarize_capture.py capture.log` to get distinct
+   payloads per command.
+6. Once a command's meaning is clear, `inject m <cmd> <payload>` sends it to the
+   MCU yourself (the CRC is added for you) to confirm. Start with harmless
+   ones (version query `03`, status reads) before anything that heats.
+
+Write what you find into `docs/` so the hooks can use named commands.
+
+## Code layout
+
+```
+SpacePiMITM/
+  SpacePiMITM.ino        calls app::setup()/loop()
+  config.h               pins per board, baud, probe and WiFi settings
+  src/App.cpp            bridge task, autobaud, USB console
+  src/proto/Frame.h      frame layout, CRC, build/rebuild helpers     (portable)
+  src/proto/FrameParser  byte stream -> frames / bad frames / raw     (portable)
+  src/bridge/Bridge      passthrough/intercept core, hooks, injection (portable)
+  src/bridge/TrafficLog  ring buffer for the console and web page     (portable)
+  src/bridge/CommandCensus  per-command tally, the mapping tool       (portable)
+  src/Control.h          thread-safe API the console and web use
+  src/net/WebApi         WiFi, live sniffer page, JSON API
+  src/sensors/Thermistor NTC divider maths                           (portable)
+  src/sensors/Probes     ADS1115 reader
+tests/                   host tests for everything marked portable
+tools/                   capture summarizer
+```
+
+The bridge has two modes:
+
+- **Passthrough** (default): bytes are forwarded the moment they arrive and
+  hooks only observe. Nothing can be altered by accident.
+- **Intercept**: complete valid frames go through the hooks first, which may
+  pass, rewrite (CRC fixed automatically) or drop them. Anything that is not a
+  valid frame is still forwarded untouched.
+
+Mode switches wait for a frame boundary, and injected frames only go out
+between real frames, so nothing gets interleaved.
+
+A feature is a `spx::Hook`: `onFrame()` sees each frame, `onTick()` runs every
+millisecond or so and can call `inject()`. Register it in `setup()` with
+`bridge.addHook(&myHook)`.
+
+## Roadmap
+
+Each step depends on the command map from stage 1.
+
+| Feature | Approach | Needs |
+|---|---|---|
+| **WiFi control** | Extend `WebApi` with named actions (start/stop drying, set target, set time) that inject the matching commands. Add MQTT / Home Assistant discovery later. | set-target, set-time, start/stop commands |
+| **Heating profiles** | A hook that steps the target temperature over time (ramp, soak, cool-down) by injecting set-target frames. The MCU still runs its own control loop and limits, and stays capped at 95 °C by the CFW. | set-target command. Check how `[E03]` (chamber not within 5 °C of target after 15 min) behaves when the target moves mid-run; a slow ramp could trip it. |
+| **Extra temperature probes** | Reading already works (ADS1115 + NTC, above). Next: log them, nudge the target to hold a probe's temperature, and stop the dry if a probe goes over a limit. | set-target and stop commands |
+| **RFID** | PN532 on the same I2C bus as the ADS1115. Map a tag to a preset (material, temp, time) and inject it when a spool goes in. | preset/start commands; decide which tag format to read |
+| **Snapmaker U1** | Over WiFi. Either the ESP32 polls the printer, or the printer calls the ESP32's HTTP API. Which API the U1 exposes still needs checking. | WiFi control first |
+| **MCU telemetry** | If the `L_Tar/L_NTC/L_AHT` debug text is on this link, parse it in a hook and publish it. Otherwise wire a third RX to the MCU's debug TX. | sniffer capture |
+
+## Insulation notes
+
+Insulation is a physical mod, but it changes how the stock control behaves:
+
+- Less heat loss means more overshoot past the target and more heater-off time.
+  Watch the first runs on the web page. A heating profile that slows the
+  approach to the target is the easiest fix if overshoot is a problem.
+- `[E01]` trips when the PTC outlet is more than 19.5 °C over target or the
+  chamber air (AHT) is 8 °C over target. Better insulation keeps the chamber
+  hotter after the heater stops, so check overshoot stays well under 8 °C.
+- `[E03]` (chamber still more than 5 °C under target after 15 min) becomes less
+  likely, which is good.
+- Keep insulation away from the PTC element and the airflow path. The PTC
+  cutoff is 140 °C, so materials touching it need to handle well above that.
+- Don't block the moisture vents. Drying needs air exchange, not just heat.
+
+## Not in scope yet
+
+Moving the fan motors outside the unit with a drive shaft is deferred.
