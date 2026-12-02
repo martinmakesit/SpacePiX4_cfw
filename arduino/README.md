@@ -75,18 +75,19 @@ Arduino IDE settings for the XIAO: board **XIAO_ESP32C3**, **USB CDC On Boot:
 Enabled** (the sketch refuses to build without it), **Core Debug Level:
 None** (keeps core log output off the display UART).
 
-### Temperature probes and rail voltage (2x ADS1115 + 100k NTC)
+### Temperature probes (2x ADS1115 + 100k NTC)
 
 Two ADS1115 boards share the XIAO's I2C bus and 3V3. That gives 8 inputs:
-**7 probes + the supply-rail voltage** by default.
+**7 probes + a 3V3 sense input** by default. A hole-by-hole 7 × 9 cm perfboard
+layout with JST-XH probe sockets is in the project files.
 
 | ADS1115 | Address | ADDR pin | A0 | A1 | A2 | A3 |
 | --- | --- | --- | --- | --- | --- | --- |
 | #1 | 0x48 | GND | P1 (input 0) | P2 (1) | P3 (2) | P4 (3) |
-| #2 | 0x49 | VDD | P5 (4) | P6 (5) | P7 (6), or 3V3 reference | Rail voltage (7) |
+| #2 | 0x49 | VDD | P5 (4) | P6 (5) | P7 (6) | 3V3 sense (7) |
 
 Each probe is a divider from the same 3.3 V that powers the ADS1115s, with
-100 nF from the input to GND right at the ADS1115:
+100 nF from the input to GND right at the ADS1115 pin:
 
 ```
 3V3 ── 10k 0.1% ──┬──────── ADS1115 Ax
@@ -98,24 +99,23 @@ GND ──────────────┴─────┘
 20..26 mV/°C (160+ ADS1115 counts per °C) across the whole range. A 100k
 resistor falls to 4 mV/°C at 110 °C. 8.2k favours the hot end, 15k the cool end.
 
-Rail voltage: `RAIL+ ── 100k 1% ──┬── ADS #2 A3`, `10k 1%` and 100 nF from
-there to GND. That divides by 11, so 12 V reads 1.09 V and 24 V reads 2.18 V,
-and anything up to ~36 V stays under the ADS1115's 3.6 V input limit. The rail's
-ground must be common with the XIAO's ground.
+**3V3 sense:** `3V3 ── 1k ──┬── ADS #2 A3`, 100 nF from there to GND. The
+ADS1115 has its own reference, so the maths needs the real 3V3 (a 1% error is
+about 1 °C at 50 °C). Input 7 measures it every cycle, so drift cancels out.
+Without it, set `NTC_SUPPLY_CHANNEL -1` and put a meter reading of the XIAO's
+3V3 pin in `NTC_SUPPLY_V`.
 
 - PGA is ±4.096 V; ±2.048 V would clip the probes below ~65 °C.
-- The ADS1115 has its own reference, so the maths needs the real 3V3. Either
-  measure the XIAO's 3V3 pin with a meter and set `NTC_SUPPLY_V`, or (6 probes)
-  wire 3V3 through 1k to input 6 (ADS #2 A2), set `PROBE_COUNT 6` and
-  `NTC_SUPPLY_CHANNEL 6`. A 1% supply error is about 1 °C at 50 °C.
 - Most breakouts already have I2C pull-ups; two boards in parallel is fine.
   Tie unused inputs to GND.
 - Set `NTC_BETA` to your thermistor's Beta (3950 is typical). `ADS1115_COUNT`,
-  `PROBE_COUNT`, `RAIL_CHANNEL` and `RAIL_DIVIDER` are next to it.
+  `PROBE_COUNT` and `NTC_SUPPLY_CHANNEL` are next to it.
+- Optional: `RAIL_CHANNEL` reads an external supply rail through a divider
+  (100k over 10k, `RAIL_DIVIDER 11`) on any free input. Off by default.
 - Each input is averaged over `PROBE_OVERSAMPLE` conversions once a second.
 - An open or shorted probe reads as missing (`--`), not as a temperature.
-- `probes` on the console, or the web page, shows the readings and the rail.
-  They don't touch the link yet; see the roadmap.
+- `probes` on the console, or the web page, shows the readings and the
+  measured 3V3. They don't touch the link yet; see the roadmap.
 
 ### Blackpill (STM32) as a stand-in
 

@@ -61,7 +61,7 @@ static const unsigned long kAutobaudCandidates[] = {115200, 9600, 57600, 38400, 
 #define CONSOLE_BAUD 921600
 
 // ---------------------------------------------------------------------------
-// Extra temperature probes + supply-rail voltage: two ADS1115 + 100k NTCs.
+// Extra temperature probes: two ADS1115 + 100k NTCs, plus a 3V3 sense input.
 //
 // Each probe is a voltage divider powered from the same 3.3 V as the ADS1115s:
 //
@@ -77,9 +77,9 @@ static const unsigned long kAutobaudCandidates[] = {115200, 9600, 57600, 38400, 
 // Inputs are numbered 0..7 across both boards:
 //   0..3 = ADS1115 #1 (0x48, ADDR to GND) A0..A3
 //   4..7 = ADS1115 #2 (0x49, ADDR to VDD) A0..A3
-// Default layout: probes on 0..6, supply-rail divider on 7.
-// For the best accuracy use 6 probes, wire 3V3 to input 6 and set
-// NTC_SUPPLY_CHANNEL 6 (see arduino/README.md).
+// Default layout: probes on 0..6, and input 7 measures the 3V3 that feeds the
+// dividers (3V3 -- 1k --+-- ADS #2 A3, 100nF to GND), so a drifting 3V3
+// cancels out of the temperature maths.
 // ---------------------------------------------------------------------------
 #define ENABLE_PROBES 1
 #define ADS1115_COUNT 2
@@ -91,17 +91,18 @@ static const uint8_t kAds1115Addr[ADS1115_COUNT] = {0x48, 0x49};
 #define NTC_R0 100000.0f           // ohms at NTC_T0
 #define NTC_T0_C 25.0f
 #define NTC_BETA 3950.0f
-// Divider supply, used when no input measures it. Measure the XIAO's 3V3 pin
-// with a meter while running and put the value here: a 1% error here is
-// ~1 C at 50 C and ~0.6 C at 100 C.
+// Divider supply, used until the 3V3 sense input has been read, or always if
+// NTC_SUPPLY_CHANNEL is -1. In that case measure the XIAO's 3V3 pin with a
+// meter and put the value here: a 1% error is ~1 C at 50 C, ~0.6 C at 100 C.
 #define NTC_SUPPLY_V 3.3f
-// Input (0..7) wired straight to the dividers' 3V3 through 1k, to measure the
-// supply each cycle instead of assuming NTC_SUPPLY_V. Must not be a probe
-// input. -1 = off.
-#define NTC_SUPPLY_CHANNEL -1
-// Input (0..7) with the supply-rail divider (RAIL+ -- 100k --+-- 10k -- GND),
-// -1 = none. RAIL_DIVIDER = (R_top + R_bottom) / R_bottom.
-#define RAIL_CHANNEL 7
+// Input (0..7) wired to the dividers' 3V3 through 1k, to measure the supply
+// each cycle instead of assuming NTC_SUPPLY_V. Must not be a probe input.
+// -1 = off.
+#define NTC_SUPPLY_CHANNEL 7
+// Optional: input (0..7) reading an external supply rail through a divider
+// (RAIL+ -- 100k --+-- 10k -- GND), -1 = none.
+// RAIL_DIVIDER = (R_top + R_bottom) / R_bottom.
+#define RAIL_CHANNEL -1
 #define RAIL_DIVIDER 11.0f
 
 // ---------------------------------------------------------------------------
