@@ -9,7 +9,7 @@
 // and add a hook that changes it.
 //
 // Board: Seeed XIAO ESP32-C3 (primary) or any classic ESP32 DevKit.
-// Arduino-ESP32 core 3.x.
+// Arduino-ESP32 core 3.x or newer (built on 4.0.0).
 // See ../README.md for wiring and the roadmap.
 //
 // All the code lives in src/ so the Arduino IDE's .ino preprocessing can't

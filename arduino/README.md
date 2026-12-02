@@ -124,8 +124,18 @@ the protocol if the XIAO isn't to hand.
 
 ## Building and flashing
 
-Needs the Arduino-ESP32 core **3.x** (Boards Manager: "esp32" by Espressif).
-No extra libraries.
+Needs the Arduino-ESP32 core **3.x or newer** (Boards Manager: "esp32" by
+Espressif; compiled and checked on 4.0.0). No extra libraries.
+
+With arduino-cli on core 4.0.0, "USB CDC On Boot: Enabled" is
+`CDCOnBoot=default` (`cdc` means disabled):
+
+```
+arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32C3:CDCOnBoot=default arduino/SpacePiMITM
+```
+
+The C3 build uses ~88% of the default 1.2 MB app partition. When more
+features go in, switch Tools > Partition Scheme to "Huge APP" (no OTA).
 
 Arduino IDE: open `arduino/SpacePiMITM/SpacePiMITM.ino`, pick the board and
 settings above, upload. Optional WiFi: copy `secrets.example.h` to
