@@ -51,7 +51,7 @@ function inj(){post('/api/inject?to='+to.value+'&hex='+encodeURIComponent(hex.va
 async function tick(){
  try{
   const s=await (await fetch('/api/status')).json();
-  const pr=s.probes.c.map((c,i)=>`A${i} ${c===null?'--':c+'°C'}`).join('  ');
+  const pr=s.probes.c.map((c,i)=>`P${i+1} ${c===null?'--':c+'°C'}`).join('  ')+(s.probes.supply_v===null?'':`  3V3 ${s.probes.supply_v} V${s.probes.supply_measured?'':' (assumed)'}`);
   st.textContent=`probes: ${s.probes.ok?pr:'ADS1115 not found'} | baud ${s.baud}${s.autobaud?' (detecting)':''} | mode ${s.mode} | D>M ${s.d2m.good} ok / ${s.d2m.bad} bad / ${s.d2m.raw} raw | M>D ${s.m2d.good} ok / ${s.m2d.bad} bad / ${s.m2d.raw} raw`;
   if(!paused){
    const f=await (await fetch('/api/frames?since='+since)).json();since=f.next;
@@ -70,8 +70,8 @@ tick();
 static const char* kindName(TapKind k) { return tapTag(k); }
 
 static String probesJson() {
-  String j = "{\"ok\":" + String(probes::ok() ? "true" : "false") + ",\"supply_v\":" + (isnan(probes::supplyVolts()) ? String("null") : String(probes::supplyVolts(), 3)) +
-             ",\"c\":[";
+  String j = "{\"ok\":" + String(probes::ok() ? "true" : "false") + ",\"supply_v\":" + (isnan(probes::supplyVolts()) ? String("null") : String(probes::supplyVolts(), 4)) +
+             ",\"supply_measured\":" + (probes::supplyMeasured() ? "true" : "false") + ",\"c\":[";
   for (int i = 0; i < probes::count(); ++i) {
     probes::Reading r = probes::get(i);
     if (i) j += ',';

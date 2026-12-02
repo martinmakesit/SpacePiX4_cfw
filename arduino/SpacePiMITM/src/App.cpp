@@ -272,13 +272,14 @@ static void printProbes() {
     Serial.println(F("probes disabled (ENABLE_PROBES)"));
     return;
   }
-  Serial.printf("ADS1115 %s, supply %.3f V\n", probes::ok() ? "ok" : "NOT FOUND", probes::supplyVolts());
+  Serial.printf("ADS1115 %s, 3V3 %.4f V (%s)\n", probes::ok() ? "ok" : "NOT FOUND", probes::supplyVolts(),
+                probes::supplyMeasured() ? "measured" : "assumed, NTC_SUPPLY_V");
   for (int i = 0; i < probes::count(); ++i) {
     probes::Reading r = probes::get(i);
     if (r.present)
-      Serial.printf("  A%d: %6.1f C  (%.4f V)\n", i, r.celsius, r.volts);
+      Serial.printf("  P%d (ADS#%d A%d): %6.1f C  (%.4f V)\n", i + 1, i / 4 + 1, i % 4, r.celsius, r.volts);
     else
-      Serial.printf("  A%d: --  (open, shorted or supply channel)\n", i);
+      Serial.printf("  P%d (ADS#%d A%d): --  (open or shorted)\n", i + 1, i / 4 + 1, i % 4);
   }
 }
 
