@@ -1,4 +1,10 @@
-# Creality SpacePiX4 Custom Firmware & Reverse Engineering Suite #
+# MartinMakesIt fork of Creality SpacePiX4 Custom Firmware & Reverse Engineering Suite #
+# Investigating adding esp32 Man-in-the-middle to add wifi monitoring and control, rfid scanning and various other crap #
+# All credit for this goes to [confuzled-dev](https://github.com/confuzled-dev) #
+
+
+
+# Original README.md #
 # (`Current_Ver 3.0.1_0`) #
 
 An open-source *LLM-led* reverse engineering, binary analysis, and custom firmware build framework for the **Creality SpacePiX4** dual-chamber filament dryer (`DB-05` hardware platform).
