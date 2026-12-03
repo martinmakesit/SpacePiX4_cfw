@@ -143,3 +143,4 @@ Built directly on top of the beta **`v0.2.9_3.1_cspx4.lcd`** base, custom firmwa
   - `FW_Archive/` — Archived older factory releases (`v0.2.5_0.5`, `v0.3.0_0.7`, `v0.3.0_0.8`, `v0.2.9_1.1`).
   - `CFW_Archive/` — Archived older custom firmware builds (`3.0.1_0_cspx4_cfw`, `A3.0.0_cspx4_cfw`, etc.).
 - `extracted/` — Output directory for carved partitions, CSV exports, and decoded splash previews.
+- `arduino/` — ESP32 UART man-in-the-middle between the display and the main MCU (sniffer, WiFi, feature hooks). See [`arduino/README.md`](arduino/README.md).

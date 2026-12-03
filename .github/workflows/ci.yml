@@ -22,6 +22,9 @@ jobs:
         run: |
           python3 -m py_compile scripts/extract.py scripts/diff_mcu.py
 
+      - name: ESP32 MITM host tests
+        run: make -C arduino/tests
+
       - name: Run extraction and diff if firmware images are present
         run: |
           if [ -f "firmware/v0.2.5_0.5.lcd" ] && [ -f "firmware/v0.3.0_0.7.lcd" ]; then
