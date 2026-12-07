@@ -1,3 +1,4 @@
 SpacePiMITM/secrets.h
 tests/test_bridge
+tests/test_rfid
 build/

@@ -62,9 +62,9 @@ priority above the console/web loop and below the WiFi stack.
 | D3 | 5 | display RX (ESP TX, UART0) |
 | D1 | 3 | MCU TX (ESP RX, UART1) |
 | D2 | 4 | MCU RX (ESP TX, UART1) |
-| D4 | 6 | ADS1115 SDA |
-| D5 | 7 | ADS1115 SCL |
-| 3V3 / GND | | ADS1115 VDD / GND, NTC dividers, unit ground |
+| D4 | 6 | ADS1115 SDA, TCA9548A SDA (RFID) |
+| D5 | 7 | ADS1115 SCL, TCA9548A SCL (RFID) |
+| 3V3 / GND | | Both ADS1115 VDD / GND, NTC dividers, unit ground |
 
 Left free on purpose: D0/GPIO2, D8/GPIO8 and D9/GPIO9 are strapping pins, and
 D6/GPIO21 is UART0's default TX, which prints the ROM boot log at power-on
@@ -75,25 +75,130 @@ Arduino IDE settings for the XIAO: board **XIAO_ESP32C3**, **USB CDC On Boot:
 Enabled** (the sketch refuses to build without it), **Core Debug Level:
 None** (keeps core log output off the display UART).
 
-### Temperature probes (ADS1115 + 100k NTC)
+### Temperature probes (2x ADS1115 + 100k NTC)
 
-Each probe is a divider from the same 3.3 V that powers the ADS1115:
+Two ADS1115 boards share the XIAO's I2C bus and 3V3. That gives 8 inputs:
+**7 probes + a 3V3 sense input** by default. A hole-by-hole 7 × 9 cm perfboard
+layout with JST-XH probe sockets is in the project files.
+
+| ADS1115 | Address | ADDR pin | A0 | A1 | A2 | A3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| #1 | 0x48 | GND | P1 (input 0) | P2 (1) | P3 (2) | P4 (3) |
+| #2 | 0x49 | VDD | P5 (4) | P6 (5) | P7 (6) | 3V3 sense (7) |
+
+Each probe is a divider from the same 3.3 V that powers the ADS1115s, with
+100 nF from the input to GND right at the ADS1115 pin:
 
 ```
-3V3 ── 100k 1% ──┬── NTC ── GND
-                 └── ADS1115 A0..A3
+3V3 ── 10k 0.1% ──┬──────── ADS1115 Ax
+                  NTC   100nF
+GND ──────────────┴─────┘
 ```
 
-- ADS1115 ADDR pin to GND (address 0x48). Most breakouts already have I2C
-  pull-ups; the XIAO doesn't need extra ones.
-- Set `NTC_BETA` to your thermistor's Beta (3950 is typical for printer
-  100k NTCs). `NTC_R_FIXED`, `NTC_R0` and `PROBE_COUNT` are next to it.
-- The maths assumes a 3.3 V supply. For better accuracy, wire one channel
-  straight to the divider's 3V3 and set `NTC_SUPPLY_CHANNEL` to it; that
-  channel then measures the supply each cycle instead of being a probe.
+**Use 10k, not 100k.** For a 100k B3950 NTC over 50..110 °C, 10k gives
+20..26 mV/°C (160+ ADS1115 counts per °C) across the whole range. A 100k
+resistor falls to 4 mV/°C at 110 °C. 8.2k favours the hot end, 15k the cool end.
+
+**3V3 sense:** `3V3 ── 1k ──┬── ADS #2 A3`, 100 nF from there to GND. The
+ADS1115 has its own reference, so the maths needs the real 3V3 (a 1% error is
+about 1 °C at 50 °C). Input 7 measures it every cycle, so drift cancels out.
+Without it, set `NTC_SUPPLY_CHANNEL -1` and put a meter reading of the XIAO's
+3V3 pin in `NTC_SUPPLY_V`.
+
+- PGA is ±4.096 V; ±2.048 V would clip the probes below ~65 °C.
+- Most breakouts already have I2C pull-ups; two boards in parallel is fine.
+  Tie unused inputs to GND.
+- Set `NTC_BETA` to your thermistor's Beta (3950 is typical). `ADS1115_COUNT`,
+  `PROBE_COUNT` and `NTC_SUPPLY_CHANNEL` are next to it.
+- Each input is averaged over `PROBE_OVERSAMPLE` conversions once a second.
 - An open or shorted probe reads as missing (`--`), not as a temperature.
-- `probes` on the console, or the web page, shows the readings. They're
-  read once a second and don't touch the link yet; see the roadmap.
+- `probes` on the console, or the web page, shows the readings and the
+  measured 3V3. They don't touch the link yet; see the roadmap.
+
+### RFID spool tags (PN532 per slot + TCA9548A)
+
+**Parts (one dryer):**
+
+- 4 × PN532 V3 NFC module (the red 43 × 41 mm board with I2C/SPI/HSU DIP
+  switches), one per slot. 4-pack:
+  <https://www.amazon.com/dp/B0D2V11LXM> (single HiLetgo:
+  <https://www.amazon.com/dp/B01I1J17LC>).
+- 1 × TCA9548A I2C mux board: <https://www.amazon.com/dp/B07T3B1F5B>.
+- Ferrite sheet (NFC/RFID shielding, ~0.2 mm) plus copper or aluminium foil
+  tape, one patch behind each reader: <https://www.amazon.com/dp/B0GXYSH7L1>.
+
+**Why PN532 and not RC522 or PN5180:** it reads both tag families spools
+actually use (MIFARE Classic 1K: Bambu, Creality, Snapmaker U1; NTAG21x:
+OpenSpool and its Snapmaker U1 custom-firmware support), it talks I2C, and
+I2C behind a mux needs **no extra GPIOs**. RC522 boards are SPI-only and four
+of them need 7 pins (the XIAO has 5 spare, three of them strapping pins).
+PN5180 adds ISO 15693 (Prusa OpenPrintTag) but is SPI-only too, with more
+pins each.
+
+**Wiring:** the probe board is full, so the TCA9548A sits next to it on a
+4-wire lead taken from the XIAO's 3V3, GND, D4 (SDA) and D5 (SCL).
+
+```
+XIAO D4/D5 ── TCA9548A SDA/SCL (0x70, A0..A2 to GND)
+               SD0/SC0 ── PN532 slot 1     SD2/SC2 ── PN532 slot 3
+               SD1/SC1 ── PN532 slot 2     SD3/SC3 ── PN532 slot 4
+Each PN532: VCC, GND, SDA, SCL. DIP switches: 1 ON, 2 OFF (I2C). IRQ/RST unused.
+```
+
+- Power the PN532s from 3V3 to start with. Only one RF field is ever on, so
+  it's ~100 mA in short bursts. If the probes jump when a reader polls, move
+  the PN532 VCC to 5V, **but first check with a meter that their SDA/SCL idle
+  at 3.3 V, not 5 V**, before connecting them to the mux.
+- The whole bus runs at 100 kHz (`RFID_I2C_HZ`) because of the reader leads.
+  Keep each lead under ~50 cm, twisted SDA/GND and SCL/GND if possible.
+- PN532 chips are rated to 85 °C ambient. The CFW lets the chamber go to
+  95 °C; above ~80 °C, mount the readers in the wall or insulation rather
+  than in the hot air.
+
+**Stopping the middle slots reading each other.** Spool tags sit on the side
+faces near the hub (Bambu puts one on each side), so a reader between two
+spools sees both. Three layers, cheapest first:
+
+1. **Time multiplexing (in firmware).** Readers are polled one after another
+   and each switches its field off afterwards, so two readers never transmit
+   at once and can't interfere.
+2. **Shielding + placement (hardware, does most of the work).** Mount every
+   reader the same way: antenna facing *its own* spool's side face, centred
+   on the spool axis, 1-2 cm away (the hub tag then stays in range while the
+   spool turns). Stick ferrite sheet on the back of the PCB, then foil over
+   the ferrite. The ferrite keeps the foil from detuning the antenna; the
+   foil blocks the field towards the neighbour. Load spools with the tag
+   side towards the reader (Bambu: either way round).
+3. **Slot assignment (in firmware, `src/rfid/SlotResolver.h`).** Each reader
+   reports up to two tags per scan. A spool seen by only one reader belongs
+   to it; a reader that sees only one spool owns it; on a tie a slot keeps
+   what it had; anything still ambiguous is shown as a **conflict** instead
+   of a guess. Bambu's two tags per spool are recognised as one spool (same
+   tray UID). Slots change only after `RFID_CONFIRM_SCANS` scans and empty
+   after `RFID_RELEASE_SCANS`, so a rotating spool doesn't flicker.
+
+If a middle reader still reports `conflict` or two tags in its field after
+shielding, turn the field down: `RFID_TX_POWER` 48, then 32, then 24, until
+only its own spool reads, then check its own tag still reads all the way
+round.
+
+**What gets read:**
+
+| Tag | Chip | Decoded |
+|---|---|---|
+| Bambu Lab | MIFARE Classic 1K, keys from UID (HKDF) | material, variant, colour, weight, **drying temp + hours**, nozzle range |
+| OpenSpool (incl. Snapmaker U1 custom firmware) | NTAG213/215/216, NDEF JSON | material, brand, colour, nozzle range; drying from the material table |
+| Creality, Snapmaker stock, Qidi, others | MIFARE Classic | UID only (data encrypted / undocumented) |
+| Prusa OpenPrintTag | ICODE SLIX2 (ISO 15693) | not readable by PN532 |
+
+Untagged spools can get a cheap NTAG215 sticker written in OpenSpool format
+from a phone. The drying table for materials without tag values is in
+`src/rfid/SpoolTag.cpp`.
+
+`rfid` on the console and the web page show each slot; `/api/status` has an
+`rfid` array. Nothing is sent to the dryer yet: once the set-target/start
+commands are mapped, `rfid::setListener()` in `App.cpp` is where a new spool
+turns into a drying preset.
 
 ### Blackpill (STM32) as a stand-in
 
@@ -124,8 +229,18 @@ the protocol if the XIAO isn't to hand.
 
 ## Building and flashing
 
-Needs the Arduino-ESP32 core **3.x** (Boards Manager: "esp32" by Espressif).
-No extra libraries.
+Needs the Arduino-ESP32 core **3.x or newer** (Boards Manager: "esp32" by
+Espressif; compiled and checked on 4.0.0). No extra libraries.
+
+With arduino-cli on core 4.0.0, "USB CDC On Boot: Enabled" is
+`CDCOnBoot=default` (`cdc` means disabled):
+
+```
+arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32C3:CDCOnBoot=default arduino/SpacePiMITM
+```
+
+The C3 build uses ~88% of the default 1.2 MB app partition. When more
+features go in, switch Tools > Partition Scheme to "Huge APP" (no OTA).
 
 Arduino IDE: open `arduino/SpacePiMITM/SpacePiMITM.ino`, pick the board and
 settings above, upload. Optional WiFi: copy `secrets.example.h` to
@@ -175,6 +290,11 @@ SpacePiMITM/
   src/net/WebApi         WiFi, live sniffer page, JSON API
   src/sensors/Thermistor NTC divider maths                           (portable)
   src/sensors/Probes     ADS1115 reader
+  src/rfid/Rfid          PN532 driver, reader task, tag cache
+  src/rfid/SpoolTag      Bambu / OpenSpool decoding, drying table     (portable)
+  src/rfid/SlotResolver  which spool is in which slot                (portable)
+  src/rfid/Pn532Frame    PN532 frames                                (portable)
+  src/rfid/Sha256        SHA-256 / HKDF for Bambu keys               (portable)
 tests/                   host tests for everything marked portable
 tools/                   capture summarizer
 ```
@@ -203,7 +323,7 @@ Each step depends on the command map from stage 1.
 | **WiFi control** | Extend `WebApi` with named actions (start/stop drying, set target, set time) that inject the matching commands. Add MQTT / Home Assistant discovery later. | set-target, set-time, start/stop commands |
 | **Heating profiles** | A hook that steps the target temperature over time (ramp, soak, cool-down) by injecting set-target frames. The MCU still runs its own control loop and limits, and stays capped at 95 °C by the CFW. | set-target command. Check how `[E03]` (chamber not within 5 °C of target after 15 min) behaves when the target moves mid-run; a slow ramp could trip it. |
 | **Extra temperature probes** | Reading already works (ADS1115 + NTC, above). Next: log them, nudge the target to hold a probe's temperature, and stop the dry if a probe goes over a limit. | set-target and stop commands |
-| **RFID** | PN532 on the same I2C bus as the ADS1115. Map a tag to a preset (material, temp, time) and inject it when a spool goes in. | preset/start commands; decide which tag format to read |
+| **RFID** | Reading works (PN532 per slot behind a TCA9548A, above). Next: on a new spool, inject its drying temperature and time. | set-target, set-time, start commands |
 | **Snapmaker U1** | Over WiFi. Either the ESP32 polls the printer, or the printer calls the ESP32's HTTP API. Which API the U1 exposes still needs checking. | WiFi control first |
 | **MCU telemetry** | If the `L_Tar/L_NTC/L_AHT` debug text is on this link, parse it in a hook and publish it. Otherwise wire a third RX to the MCU's debug TX. | sniffer capture |
 

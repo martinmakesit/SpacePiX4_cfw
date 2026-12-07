@@ -10,7 +10,7 @@
 namespace spx {
 
 struct NtcParams {
-  float rFixed = 100000.0f;  // ohms
+  float rFixed = 10000.0f;   // ohms (10k is best for 50..110 C)
   float r0 = 100000.0f;      // NTC resistance at t0
   float t0C = 25.0f;
   float beta = 3950.0f;
@@ -33,7 +33,7 @@ inline float ntcCelsius(float v, float vs, const NtcParams& p) {
   return 1.0f / invT - 273.15f;
 }
 
-// ADS1115 at PGA +-4.096 V: 125 uV per count.
-inline float ads1115Volts(int16_t raw) { return raw * (4.096f / 32768.0f); }
+// ADS1115 at PGA +-4.096 V: 125 uV per count. Takes an averaged count too.
+inline float ads1115Volts(float raw) { return raw * (4.096f / 32768.0f); }
 
 }  // namespace spx

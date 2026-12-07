@@ -1,7 +1,7 @@
 // WiFi + a small HTTP API and live traffic page.
 //
 //   GET  /                     live sniffer page
-//   GET  /api/status           link stats (JSON)
+//   GET  /api/status           link stats, probes, RFID slots (JSON)
 //   GET  /api/frames?since=N   traffic log entries with seq >= N (JSON)
 //   GET  /api/census           per-command counts and last payload (JSON)
 //   POST /api/mode?m=pass|intercept

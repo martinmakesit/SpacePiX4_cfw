@@ -14,6 +14,7 @@
 #include "bridge/TrafficLog.h"
 #include "Control.h"
 #include "proto/Hex.h"
+#include "rfid/Rfid.h"
 #include "sensors/Probes.h"
 #if ENABLE_WIFI
 #include "net/WebApi.h"
@@ -245,10 +246,12 @@ static void printHelp() {
       "  autobaud                 re-detect link baud (saved)\n"
       "  inject d|m <cmd> [hex]   send a frame to Display or MCU, CRC added\n"
       "                           e.g. inject m 06 00 01\n"
-      "  probes                   extra NTC probe temperatures\n"));
+      "  probes                   extra NTC probe temperatures\n"
+      "  rfid                     spool tags per slot\n"));
 }
 
 static void printProbes();
+static void printRfid();
 
 static void printStatus() {
   auto p = [](Dir d) {
@@ -262,6 +265,7 @@ static void printStatus() {
   p(Dir::DisplayToMcu);
   p(Dir::McuToDisplay);
   printProbes();
+  printRfid();
 #if ENABLE_WIFI
   webapi::printStatus(Serial);
 #endif
@@ -272,13 +276,40 @@ static void printProbes() {
     Serial.println(F("probes disabled (ENABLE_PROBES)"));
     return;
   }
-  Serial.printf("ADS1115 %s, supply %.3f V\n", probes::ok() ? "ok" : "NOT FOUND", probes::supplyVolts());
+  Serial.printf("ADS1115 %s, 3V3 %.4f V (%s)\n", probes::ok() ? "ok" : "NOT FOUND", probes::supplyVolts(),
+                probes::supplyMeasured() ? "measured" : "assumed, NTC_SUPPLY_V");
   for (int i = 0; i < probes::count(); ++i) {
     probes::Reading r = probes::get(i);
     if (r.present)
-      Serial.printf("  A%d: %6.1f C  (%.4f V)\n", i, r.celsius, r.volts);
+      Serial.printf("  P%d (ADS#%d A%d): %6.1f C  (%.4f V)\n", i + 1, i / 4 + 1, i % 4, r.celsius, r.volts);
     else
-      Serial.printf("  A%d: --  (open, shorted or supply channel)\n", i);
+      Serial.printf("  P%d (ADS#%d A%d): --  (open or shorted)\n", i + 1, i / 4 + 1, i % 4);
+  }
+}
+
+static void printRfid() {
+  if (!rfid::slots()) {
+    Serial.println(F("rfid disabled (ENABLE_RFID)"));
+    return;
+  }
+  Serial.printf("rfid: %lu scans\n", (unsigned long)rfid::cycles());
+  for (int i = 0; i < rfid::slots(); ++i) {
+    rfid::Slot s = rfid::get(i);
+    Serial.printf("  S%d reader %-7s", i + 1,
+                  s.reader == rfid::ReaderState::Ok ? "ok" : s.reader == rfid::ReaderState::Missing ? "MISSING" : "off");
+    if (s.present) {
+      char uid[31];
+      toHex(s.info.uid, s.info.uidLen, uid, sizeof uid);
+      Serial.printf(" %-9s %-5s %-16s", formatName(s.info.format), s.info.material, s.info.variant);
+      if (s.info.hasColor) Serial.printf(" #%02X%02X%02X", s.info.rgb[0], s.info.rgb[1], s.info.rgb[2]);
+      if (s.info.dryTempC > 0)
+        Serial.printf(" dry %dC %dh%s", s.info.dryTempC, s.info.dryHours, s.info.dryFromTag ? "" : " (table)");
+      Serial.printf(" uid %s", uid);
+    } else {
+      Serial.print(F(" empty"));
+    }
+    if (s.conflict) Serial.print(F("  CONFLICT: tags from two spools, check shielding"));
+    Serial.printf("  [%d tag(s) in field]\n", s.tagsSeen);
   }
 }
 
@@ -304,6 +335,8 @@ static void handleLine(char* line) {
     printStatus();
   } else if (!strcmp(cmd, "probes")) {
     printProbes();
+  } else if (!strcmp(cmd, "rfid")) {
+    printRfid();
   } else if (!strcmp(cmd, "sniff")) {
     sniffToConsole = !arg || strcmp(arg, "off") != 0;
     Serial.printf("sniff %s\n", sniffToConsole ? "on" : "off");
@@ -398,6 +431,10 @@ void setup() {
 #endif
 
   if (ENABLE_PROBES && !probes::begin()) Serial.println(F("ADS1115 not found, probes off until it answers"));
+  // After probes: it shares their I2C bus and sets the bus clock.
+  if (ENABLE_RFID) rfid::begin();
+  // Spool -> dryer preset goes here once the set-target/start commands are
+  // mapped, e.g. rfid::setListener(onSpool) queueing an inject().
 
 #if ENABLE_WIFI
   webapi::begin();
