@@ -1,6 +1,6 @@
 # SpacePi X4 CFW + ESP32 man-in-the-middle
 
-This is Martin's fork of [confuzled-dev/SpacePiX4_cfw](https://github.com/confuzled-dev/SpacePiX4_cfw), the custom firmware and reverse-engineering project for the **Creality SpacePi X4** dual-chamber filament dryer (`DB-05` hardware).
+This is Martin's fork of [confuzled-dev/SpacePiX4_cfw](https://github.com/confuzled-dev/SpacePiX4_cfw), the custom firmware and reverse-engineering project for the **Creality SpacePi X4** dual-chamber filament dryer (`DB-05` hardware). **All credit for the custom firmware and reverse-engineering work goes to [confuzled-dev](https://github.com/confuzled-dev).**
 
 The fork keeps everything from upstream and adds one thing: an **ESP32 that sits in the serial link between the dryer's touch screen and its main control board**. The ESP32 watches that link, maps the protocol and eventually adds features the stock firmware doesn't have.
 
