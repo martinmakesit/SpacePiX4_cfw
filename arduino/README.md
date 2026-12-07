@@ -212,6 +212,8 @@ the protocol if the XIAO isn't to hand.
 
 ### Wiring into the unit
 
+**Step-by-step guide: [WIRING.md](WIRING.md)** covers identifying the wires, a listen-only tap, and an inline adapter with a bypass. Summary:
+
 1. **Measure the link voltage** with a meter on the TX lines while the unit
    runs. ESP32 pins are 3.3 V only. If the harness idles at 5 V, put a level
    shifter on both RX lines (a resistor divider is enough for RX; the
